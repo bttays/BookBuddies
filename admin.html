@@ -161,6 +161,13 @@
   .access-check.yes{ background:var(--primary-tint); color:var(--primary-deep); }
   .access-check.no{ background:var(--surface-2); color:var(--ink-soft); }
   .access-name{ flex:1; font-size:0.92rem; }
+  .gift-row{ padding:10px 0; border-bottom:1px solid var(--border); }
+  .gift-row:last-child{ border-bottom:none; }
+  .gift-pair{ font-size:0.92rem; margin:0 0 6px; }
+  .gift-chips{ display:flex; flex-wrap:wrap; gap:6px; }
+  .gift-chip{ font-size:0.66rem; font-family:var(--font-mono); padding:2px 7px; border-radius:var(--radius-pill); border:1px solid var(--border); color:var(--ink-soft); white-space:nowrap; }
+  .gift-chip.done{ color:var(--accent-soft); border-color:currentColor; }
+  .gift-chip.alert{ color:var(--danger); border-color:currentColor; }
   .access-time{ font-size:0.7rem; color:var(--ink-soft); font-family:var(--font-mono); }
 
 
@@ -202,6 +209,7 @@
       <button class="menu-item" type="button" data-tab="roster">Roster</button>
       <button class="menu-item" type="button" data-tab="history">History</button>
       <button class="menu-item" type="button" data-tab="access">Access</button>
+      <button class="menu-item" type="button" data-tab="gifts">Gifts</button>
       <button class="menu-item" type="button" data-tab="setup">Setup</button>
       <div class="menu-sep"></div>
       <p class="menu-user">Signed in as <span id="signed-in-as"></span></p>
@@ -311,6 +319,16 @@
       </div>
     </section>
 
+    <section id="tab-gifts" class="panel">
+      <div class="card">
+        <p class="section-title">Gift tracker</p>
+        <p class="section-sub" id="gifts-month-label">For the current round.</p>
+        <p class="count-label" id="gifts-count">Loading…</p>
+        <div id="gifts-list" style="margin-top:10px;"></div>
+        <button class="ghost small" id="copy-unsent-btn" style="margin-top:10px; width:100%;">Copy list of who hasn't marked sent</button>
+      </div>
+    </section>
+
     <section id="tab-setup" class="panel">
       <div class="card">
         <p class="section-title"><span class="status-dot" id="status-dot"></span><span id="status-text">Checking connection…</span></p>
@@ -354,7 +372,7 @@
     CONFIG.API_URL = window.BOOK_BUDDIES_CONFIG.API_URL;
   }
 
-  var state = { roster: [], rounds: [], accessLog: [], optIns: [], selected: new Set(), month: "", editingId: null, armedDelete: null, apiUrl: "", touched: false };
+  var state = { roster: [], rounds: [], accessLog: [], optIns: [], giftStatus: [], selected: new Set(), month: "", editingId: null, armedDelete: null, apiUrl: "", touched: false };
 
   var els = {
     assignmentsSelect: document.getElementById('assignments-select'),
@@ -391,6 +409,10 @@
     accessCount: document.getElementById('access-count'),
     accessList: document.getElementById('access-list'),
     copyUncheckedBtn: document.getElementById('copy-unchecked-btn'),
+    giftsMonthLabel: document.getElementById('gifts-month-label'),
+    giftsCount: document.getElementById('gifts-count'),
+    giftsList: document.getElementById('gifts-list'),
+    copyUnsentBtn: document.getElementById('copy-unsent-btn'),
     toast: document.getElementById('toast'),
     statusDot: document.getElementById('status-dot'),
     statusText: document.getElementById('status-text'),
@@ -633,17 +655,18 @@
     try { var s = localStorage.getItem(DATA_CACHE_KEY); return s ? JSON.parse(s) : null; } catch (e){ return null; }
   }
   function cacheState(){
-    try { localStorage.setItem(DATA_CACHE_KEY, JSON.stringify({ roster: state.roster, rounds: state.rounds, accessLog: state.accessLog, optIns: state.optIns })); } catch (e){}
+    try { localStorage.setItem(DATA_CACHE_KEY, JSON.stringify({ roster: state.roster, rounds: state.rounds, accessLog: state.accessLog, optIns: state.optIns, giftStatus: state.giftStatus })); } catch (e){}
   }
 
   function applyData(res){
-    var json = JSON.stringify({ roster: res.roster || [], rounds: res.rounds || [], accessLog: res.accessLog || [], optIns: res.optIns || [] });
+    var json = JSON.stringify({ roster: res.roster || [], rounds: res.rounds || [], accessLog: res.accessLog || [], optIns: res.optIns || [], giftStatus: res.giftStatus || [] });
     if (json === lastDataJson) return; // nothing changed since what's on screen
     lastDataJson = json;
     state.roster = (res.roster || []).slice().sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); });
     state.rounds = (res.rounds || []).slice().sort(function(a,b){ return (a.month||'').localeCompare(b.month||''); });
     state.accessLog = res.accessLog || [];
     state.optIns = res.optIns || [];
+    state.giftStatus = res.giftStatus || [];
 
     if (!state.touched){
       var lastMonth = state.rounds.length ? state.rounds[state.rounds.length-1].month : null;
@@ -655,7 +678,7 @@
       state.selected = new Set(Array.from(state.selected).filter(function(id){ return ids.has(id); }));
     }
 
-    renderRoster(); renderMonthTab(); renderResultsForMonth(state.month); renderHistory(); renderAccess(); renderAssignmentsTab();
+    renderRoster(); renderMonthTab(); renderResultsForMonth(state.month); renderHistory(); renderAccess(); renderGifts(); renderAssignmentsTab();
     checkExistingNote();
   }
 
@@ -871,6 +894,7 @@
       showResults(roundDoc);
       renderHistory();
       renderAccess();
+      renderGifts();
       renderAssignmentsTab();
       cacheState();
       if (result.lookbackUsed < result.totalRounds){
@@ -1035,6 +1059,58 @@
     };
   }
 
+  // ---------- render: Gifts (what members marked in the member app) ----------
+  function giftDate(iso){
+    var d = new Date(iso);
+    return isNaN(d) ? '' : (d.getMonth()+1) + '/' + d.getDate();
+  }
+  function renderGifts(){
+    var round = latestRoundLocal();
+    els.giftsList.innerHTML = '';
+    if (!round){
+      els.giftsMonthLabel.textContent = 'No round generated yet.';
+      els.giftsCount.textContent = '';
+      els.copyUnsentBtn.hidden = true;
+      return;
+    }
+    els.copyUnsentBtn.hidden = false;
+    els.giftsMonthLabel.textContent = 'For ' + monthLabel(round.month) + '. Members mark these themselves in the app.';
+    var checked = {};
+    state.accessLog.forEach(function(e){ if (e.month === round.month) checked[e.personId] = true; });
+    var rows = round.pairs.map(function(p){
+      var g = state.giftStatus.find(function(x){ return x.month === round.month && x.giverId === p.giverId && x.receiverId === p.receiverId; }) || {};
+      return { p: p, g: g, checked: !!g.checkedAt || !!checked[p.giverId] };
+    });
+    // Problems first: still waiting, then not sent, then not received, then done.
+    function rank(r){ return r.g.receivedAt ? 3 : (r.g.waitingAt ? 0 : (!r.g.sentAt ? 1 : 2)); }
+    rows.sort(function(a,b){ return rank(a) - rank(b) || a.p.giverName.localeCompare(b.p.giverName); });
+
+    var sent = rows.filter(function(r){ return r.g.sentAt; }).length;
+    var received = rows.filter(function(r){ return r.g.receivedAt; }).length;
+    var waiting = rows.filter(function(r){ return r.g.waitingAt && !r.g.receivedAt; }).length;
+    els.giftsCount.textContent = sent + ' of ' + rows.length + ' sent · ' + received + ' received' + (waiting ? ' · ' + waiting + ' still waiting' : '');
+
+    rows.forEach(function(r){
+      var chips = [
+        h('span', { class:'gift-chip' + (r.checked ? ' done' : ''), text: r.checked ? 'checked' : 'not checked' }),
+        h('span', { class:'gift-chip' + (r.g.sentAt ? ' done' : ''), text: r.g.sentAt ? 'sent ' + giftDate(r.g.sentAt) : 'not sent' }),
+        r.g.receivedAt ? h('span', { class:'gift-chip done', text:'received ' + giftDate(r.g.receivedAt) }) : null,
+        (r.g.waitingAt && !r.g.receivedAt) ? h('span', { class:'gift-chip alert', text:'still waiting since ' + giftDate(r.g.waitingAt) }) : null,
+        r.g.revealedAt ? h('span', { class:'gift-chip alert', text:'gifter revealed ' + giftDate(r.g.revealedAt) }) : null,
+      ];
+      els.giftsList.appendChild(h('div', { class:'gift-row' }, [
+        h('p', { class:'gift-pair' }, [document.createTextNode(r.p.giverName + ' → '), h('b', { text: r.p.receiverName })]),
+        h('div', { class:'gift-chips' }, chips),
+      ]));
+    });
+
+    els.copyUnsentBtn.onclick = function(){
+      var unsent = rows.filter(function(r){ return !r.g.sentAt && !r.g.receivedAt; }).map(function(r){ return r.p.giverName; });
+      if (!unsent.length){ toast('Everyone has marked sent!'); return; }
+      copyText('Haven’t marked their book as sent yet (' + monthLabel(round.month) + '):\n' + unsent.join('\n'));
+    };
+  }
+
   // ---------- Setup / connection ----------
   function setStatus(ok, text){
     els.statusDot.className = 'status-dot ' + (ok ? 'ok' : 'bad');
@@ -1183,7 +1259,7 @@
   <button type="button" id="updateBtn">Refresh</button>
 </div>
 <script>
-var APP_VERSION = "8";
+var APP_VERSION = "9";
 (function(){
   var bar = document.getElementById('updateBar');
   var btn = document.getElementById('updateBtn');

@@ -11,7 +11,21 @@
 <meta name="apple-mobile-web-app-title" content="Book Buddies">
 <meta name="theme-color" content="#0C0920">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E8C468' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5.5c2.2-1 4.8-1 7 0v13c-2.2-1-4.8-1-7 0z'/%3E%3Cpath d='M21 5.5c-2.2-1-4.8-1-7 0v13c2.2-1 4.8-1 7 0z'/%3E%3C/svg%3E">
-<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23E8C468'%3E%3Crect width='24' height='24' rx='5' fill='%230C0920'/%3E%3Cpath d='M4 6c2.4-1 5-1 7.2 0v12.5c-2.2-1-4.8-1-7.2 0z' fill='%23E8C468'/%3E%3Cpath d='M20 6c-2.4-1-5-1-7.2 0v12.5c2.2-1 4.8-1 7.2 0z' fill='%23E8C468'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+<script>
+  // Push notifications (OneSignal). The worker file lives in this folder, not
+  // the site root, so its path and scope are set here.
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  OneSignalDeferred.push(async function(OneSignal){
+    await OneSignal.init({
+      appId: "3e2e8230-3528-4016-b07a-f5ae035834cd",
+      serviceWorkerPath: "BookBuddies/OneSignalSDKWorker.js",
+      serviceWorkerParam: { scope: "/BookBuddies/" },
+    });
+  });
+</script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -147,6 +161,20 @@
   .optin-actions[hidden]{ display:none; }
   #optin-change[hidden]{ display:none; }
 
+  .track{ margin-top:16px; padding-top:16px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:10px; }
+  .track[hidden], .track p[hidden], #gift-card [hidden]{ display:none; }
+  .track-ok{ font-size:0.86rem; color:var(--accent-soft); margin:0; line-height:1.5; }
+  .track-warn{ font-size:0.86rem; color:var(--ink); background:rgba(226,96,123,0.16); border:1px solid rgba(226,96,123,0.45); padding:10px 12px; border-radius:10px; margin:0; line-height:1.5; }
+  .track-list{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+  .track-list li{ display:flex; gap:10px; align-items:flex-start; font-size:0.9rem; line-height:1.45; }
+  .track-dot{ flex:0 0 auto; width:20px; height:20px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:0.7rem; margin-top:1px; }
+  .track-dot.yes{ background:var(--primary-tint); color:var(--accent-soft); }
+  .track-dot.no{ background:var(--surface-2); color:var(--ink-soft); }
+  .track-list li.muted{ color:var(--ink-soft); }
+  .reveal{ margin-top:14px; padding:14px; background:var(--surface-2); border-radius:12px; }
+
+  #push-card[hidden], #push-card [hidden]{ display:none; }
+
   .mylist-ok{ font-size:0.86rem; color:var(--accent-soft); margin-top:12px; line-height:1.5; }
   .mylist-ok[hidden]{ display:none; }
 
@@ -224,7 +252,40 @@
           <p class="result-sub">Send them a book from their wishlist:</p>
           <a class="result-link" id="result-link" target="_blank" rel="noopener"></a>
           <button class="ghost" id="copy-btn">Copy wishlist link</button>
+
+          <div class="track" id="give-track" hidden>
+            <p class="track-warn" id="give-waiting" hidden></p>
+            <p class="track-ok" id="give-received" hidden></p>
+            <button class="primary" id="sent-btn">I’ve sent their book</button>
+            <p class="track-ok" id="sent-ok" hidden></p>
+            <p class="error-note" id="give-error" hidden></p>
+          </div>
         </div>
+      </div>
+
+      <div class="card" id="gift-card" hidden>
+        <p class="lede">Your gift</p>
+        <p class="sub" style="margin-bottom:12px;">Your secret buddy stays a secret, but you can see how things are going.</p>
+        <ul class="track-list" id="gift-status"></ul>
+        <div id="reveal-result" class="reveal" hidden>
+          <p class="result-eyebrow">Your secret buddy</p>
+          <p class="result-name" id="reveal-name"></p>
+          <p class="sub" style="margin:0;">Send them a friendly message on Instagram to check in.</p>
+        </div>
+        <div class="optin-actions" style="margin-top:14px;">
+          <button class="primary" id="received-btn">I got my book!</button>
+          <button class="ghost" id="waiting-btn" hidden>I haven’t received anything yet</button>
+          <button class="ghost" id="reveal-btn" hidden>See who my buddy is</button>
+        </div>
+        <p class="field-hint" id="gift-hint" style="margin-top:12px;"></p>
+        <p class="error-note" id="gift-error" hidden></p>
+      </div>
+
+      <div class="card" id="push-card" hidden>
+        <p class="lede">Get reminders</p>
+        <p class="sub" id="push-sub">Get a heads-up when it’s time to opt in, when your match is ready, and if your buddy is still waiting on their book.</p>
+        <button class="primary" id="push-btn" hidden>Turn on notifications</button>
+        <p class="error-note" id="push-error" hidden></p>
       </div>
 
       <div class="card" id="bday-after-card" hidden>
@@ -421,6 +482,25 @@
     optinNo: document.getElementById('optin-no'),
     optinChange: document.getElementById('optin-change'),
     optinError: document.getElementById('optin-error'),
+    giveTrack: document.getElementById('give-track'),
+    giveWaiting: document.getElementById('give-waiting'),
+    giveReceived: document.getElementById('give-received'),
+    sentBtn: document.getElementById('sent-btn'),
+    sentOk: document.getElementById('sent-ok'),
+    giveError: document.getElementById('give-error'),
+    giftCard: document.getElementById('gift-card'),
+    giftStatus: document.getElementById('gift-status'),
+    revealResult: document.getElementById('reveal-result'),
+    revealName: document.getElementById('reveal-name'),
+    receivedBtn: document.getElementById('received-btn'),
+    waitingBtn: document.getElementById('waiting-btn'),
+    revealBtn: document.getElementById('reveal-btn'),
+    giftHint: document.getElementById('gift-hint'),
+    giftError: document.getElementById('gift-error'),
+    pushCard: document.getElementById('push-card'),
+    pushSub: document.getElementById('push-sub'),
+    pushBtn: document.getElementById('push-btn'),
+    pushError: document.getElementById('push-error'),
   };
 
   // ---------- saved copies of server data ----------
@@ -591,6 +671,170 @@
   els.optinNo.addEventListener('click', function(){ submitOptIn('no'); });
   els.optinChange.addEventListener('click', function(){ optinEditing = true; renderOptIn(lastOptIn); });
 
+  // ---------- gift tracker ----------
+  // "giving" is about the book this person sends; "receiving" is about the one
+  // coming to them. Both come from the server with each buddy lookup.
+  var MONTH_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function shortDate(iso){
+    var d = new Date(iso);
+    return isNaN(d) ? '' : MONTH_SHORT[d.getMonth()] + ' ' + d.getDate();
+  }
+
+  function statusLine(done, text){
+    var li = document.createElement('li');
+    if (!done) li.className = 'muted';
+    var dot = document.createElement('span');
+    dot.className = 'track-dot ' + (done ? 'yes' : 'no');
+    dot.textContent = done ? '✓' : '';
+    li.appendChild(dot);
+    li.appendChild(document.createTextNode(text));
+    return li;
+  }
+
+  function renderTracking(giving, receiving){
+    els.giveError.hidden = true;
+    els.giftError.hidden = true;
+
+    if (!giving){ els.giveTrack.hidden = true; }
+    else {
+      els.giveTrack.hidden = false;
+      els.sentBtn.hidden = !!giving.sentAt;
+      els.sentOk.hidden = !giving.sentAt;
+      if (giving.sentAt) els.sentOk.textContent = '✓ You marked this as sent on ' + shortDate(giving.sentAt) + '.';
+      els.giveReceived.hidden = !giving.buddyReceived;
+      els.giveReceived.textContent = 'Your buddy got their book!';
+      els.giveWaiting.hidden = !giving.buddyWaiting;
+      els.giveWaiting.textContent = giving.sentAt
+        ? 'Your buddy says it hasn’t arrived yet. You might check the tracking on your order.'
+        : 'Your buddy says they haven’t received anything yet. If you’ve sent it, tap below so they know it’s on the way.';
+    }
+
+    if (!receiving){ els.giftCard.hidden = true; return; }
+    var r = receiving;
+    var mo = monthNameOf(r.month);
+    els.giftCard.hidden = false;
+    els.giftStatus.innerHTML = '';
+    els.giftStatus.appendChild(statusLine(r.gifterChecked, r.gifterChecked ? 'Your secret buddy has seen their match' : 'Your secret buddy hasn’t checked their match yet'));
+    els.giftStatus.appendChild(statusLine(!!r.sentAt, r.sentAt ? 'They marked your book as sent on ' + shortDate(r.sentAt) : 'Not marked as sent yet'));
+    if (r.receivedAt) els.giftStatus.appendChild(statusLine(true, 'You got your book on ' + shortDate(r.receivedAt) + '. Enjoy!'));
+    else if (r.waitingAt) els.giftStatus.appendChild(statusLine(true, 'You told us you’re still waiting (' + shortDate(r.waitingAt) + '). Your buddy and the admins can see that.'));
+
+    els.revealResult.hidden = !r.gifterName;
+    els.revealName.textContent = r.gifterName ? '@' + r.gifterName : '';
+    els.receivedBtn.hidden = !!r.receivedAt;
+    els.waitingBtn.hidden = !(r.canReportWaiting && !r.waitingAt);
+    els.revealBtn.hidden = !(r.canReveal && !r.gifterName);
+
+    var hint = '';
+    if (!r.receivedAt && !r.canReportWaiting){
+      hint = 'Nothing yet? From ' + mo + ' ' + r.waitingDay + ' you can let us know you’re still waiting, and from ' + mo + ' ' + r.revealDay + ' you can see who your buddy is if they haven’t marked it sent.';
+    } else if (!r.receivedAt && !r.canReveal && !r.gifterName && !r.sentAt){
+      hint = 'From ' + mo + ' ' + r.revealDay + ', if it still hasn’t been marked sent, you can see who your buddy is.';
+    }
+    els.giftHint.textContent = hint;
+    els.giftHint.hidden = !hint;
+  }
+
+  function giftCall(action, errorEl, buttons){
+    buttons.forEach(function(b){ b.disabled = true; });
+    errorEl.hidden = true;
+    var url = CONFIG.API_URL + (CONFIG.API_URL.indexOf('?') >= 0 ? '&' : '?') +
+      'action=' + action + '&username=' + encodeURIComponent(currentUser);
+    return fetch(url).then(function(res){
+      if (!res.ok) throw new Error('network');
+      return res.json();
+    }).then(function(data){
+      if (!data || !data.ok) throw new Error((data && data.error) || 'failed');
+      renderTracking(data.giving, data.receiving);
+    }).catch(function(){
+      errorEl.hidden = false;
+      errorEl.textContent = 'Couldn’t save that. Check your connection and try again.';
+    }).finally(function(){
+      buttons.forEach(function(b){ b.disabled = false; });
+    });
+  }
+
+  els.sentBtn.addEventListener('click', function(){ giftCall('markSent', els.giveError, [els.sentBtn]); });
+  var giftButtons = [els.receivedBtn, els.waitingBtn, els.revealBtn];
+  els.receivedBtn.addEventListener('click', function(){
+    if (!window.confirm('Mark your book as received?')) return;
+    giftCall('markReceived', els.giftError, giftButtons);
+  });
+  els.waitingBtn.addEventListener('click', function(){ giftCall('reportWaiting', els.giftError, giftButtons); });
+  els.revealBtn.addEventListener('click', function(){ giftCall('revealGifter', els.giftError, giftButtons); });
+
+  // ---------- push notifications ----------
+  // Each signed-in member is linked to their notifications by their username
+  // (lowercased, no @), which is what the server uses to send to them.
+  var IS_IOS_DEVICE = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function withOneSignal(fn){
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push(function(OneSignal){
+      return Promise.resolve(fn(OneSignal)).catch(function(){});
+    });
+  }
+
+  function renderPush(){
+    if (!currentUser){ els.pushCard.hidden = true; return; }
+    withOneSignal(function(OneSignal){
+      if (!currentUser) return;
+      var supported = OneSignal.Notifications.isPushSupported();
+      els.pushError.hidden = true;
+      if (!supported){
+        // iPhones only allow notifications from the home screen app, not a Safari tab.
+        if (IS_IOS_DEVICE && !isStandalone()){
+          els.pushCard.hidden = false;
+          els.pushBtn.hidden = true;
+          els.pushSub.textContent = 'To get reminders on iPhone, add Book Buddies to your Home Screen: tap the Share button, then “Add to Home Screen.” Open it from that icon and turn on notifications here.';
+        } else {
+          els.pushCard.hidden = true;
+        }
+        return;
+      }
+      var native = OneSignal.Notifications.permissionNative;
+      var on = OneSignal.Notifications.permission && OneSignal.User.PushSubscription.optedIn;
+      if (on){ els.pushCard.hidden = true; return; }
+      els.pushCard.hidden = false;
+      if (native === 'denied'){
+        els.pushBtn.hidden = true;
+        els.pushSub.textContent = 'Notifications are blocked for Book Buddies. To get reminders, allow notifications for this site in your phone or browser settings.';
+      } else {
+        els.pushBtn.hidden = false;
+        els.pushSub.textContent = 'Get a heads-up when it’s time to opt in, when your match is ready, and if your buddy is still waiting on their book.';
+      }
+    });
+  }
+
+  function linkPushUser(){
+    if (!currentUser) return;
+    var id = normHandle(currentUser);
+    withOneSignal(function(OneSignal){ return OneSignal.login(id); });
+    renderPush();
+  }
+  function unlinkPushUser(){
+    els.pushCard.hidden = true;
+    withOneSignal(function(OneSignal){ return OneSignal.logout(); });
+  }
+
+  els.pushBtn.addEventListener('click', function(){
+    els.pushBtn.disabled = true;
+    withOneSignal(function(OneSignal){
+      // Must run straight from the tap, or browsers block the permission prompt.
+      return OneSignal.Notifications.requestPermission().then(function(){
+        if (OneSignal.Notifications.permission) return OneSignal.User.PushSubscription.optIn();
+      }).then(function(){
+        renderPush();
+      }).catch(function(){
+        els.pushError.hidden = false;
+        els.pushError.textContent = 'Couldn’t turn on notifications. Try again in a moment.';
+      }).finally(function(){ els.pushBtn.disabled = false; });
+    });
+  });
+  withOneSignal(function(OneSignal){
+    OneSignal.Notifications.addEventListener('permissionChange', renderPush);
+    OneSignal.User.PushSubscription.addEventListener('change', renderPush);
+  });
+
   function showBuddyError(err, data){
     lastBuddyError = { err: err, data: data };
     var optIn = (data && data.optIn) || lastOptIn;
@@ -663,6 +907,7 @@
       return res.json();
     }).then(function(data){
       renderOptIn(data && data.optIn);
+      renderTracking(data && data.ok && data.giving, data && data.ok && data.receiving);
       if (!data || data.ok === false){
         clearCached(buddyKey);
         showBuddyError((data && data.error) || 'unknown', data || {});
@@ -1004,11 +1249,13 @@
     if (!els.projCreator.value) els.projCreator.value = user;
     showTab('buddy');
     lookupBuddy(false); // counts as checking in, whether they just typed their username or were remembered
+    linkPushUser();
     revealBirthdaysAfterCard();
     if (projectsCache.length) renderProjects(); // so each Join box is pre-filled with this user
   }
 
   function leaveApp(){
+    unlinkPushUser();
     forgetUser();
     currentUser = '';
     closeMenu();
@@ -1020,6 +1267,7 @@
     optinEditing = false;
     lastBuddyError = null;
     renderOptIn(null);
+    renderTracking(null, null);
     els.projCreator.value = '';
     mylistReset();
     els.landing.hidden = false;
@@ -1579,7 +1827,7 @@
   <button type="button" id="updateBtn">Refresh</button>
 </div>
 <script>
-var APP_VERSION = "9";
+var APP_VERSION = "11";
 (function(){
   var bar = document.getElementById('updateBar');
   var btn = document.getElementById('updateBtn');
