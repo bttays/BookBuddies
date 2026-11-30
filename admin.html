@@ -89,6 +89,8 @@
   .person-row:last-child{ border-bottom:none; }
   .person-row input[type=checkbox]{ width:19px; height:19px; accent-color:var(--primary); flex:0 0 auto; }
   .person-name{ flex:1; font-size:0.93rem; }
+  .badge-in{ font-size:0.64rem; font-family:var(--font-mono); color:var(--accent-soft); border:1px solid currentColor; padding:2px 6px; border-radius:var(--radius-pill); white-space:nowrap; }
+  .badge-out{ font-size:0.64rem; font-family:var(--font-mono); color:var(--ink-soft); border:1px solid currentColor; padding:2px 6px; border-radius:var(--radius-pill); white-space:nowrap; }
   .badge-nolink{ font-size:0.64rem; font-family:var(--font-mono); color:var(--danger); border:1px solid currentColor; padding:2px 6px; border-radius:var(--radius-pill); white-space:nowrap; }
 
   button.primary{ background:var(--primary); color:#fff; border:none; padding:13px 18px; border-radius:12px; font-family:var(--font-body); font-weight:700; font-size:0.95rem; cursor:pointer; box-shadow:var(--shadow); width:100%; margin-top:14px; }
@@ -213,7 +215,8 @@
     <section id="tab-month" class="panel active">
       <div class="card">
         <p class="section-title">Who's in this round?</p>
-        <p class="section-sub">Pick participants, then generate this month's buddy pairings.</p>
+        <p class="section-sub">Pick participants, then generate this month's buddy pairings. Members say whether they're in on the 1st–4th, and the round is generated automatically on the 5th from everyone who said yes.</p>
+        <p class="count-label" id="optin-summary" hidden></p>
         <div class="field-row">
           <label class="field-label" for="month-input">Round</label>
           <input type="month" id="month-input">
@@ -351,7 +354,7 @@
     CONFIG.API_URL = window.BOOK_BUDDIES_CONFIG.API_URL;
   }
 
-  var state = { roster: [], rounds: [], accessLog: [], selected: new Set(), month: "", editingId: null, armedDelete: null, apiUrl: "", touched: false };
+  var state = { roster: [], rounds: [], accessLog: [], optIns: [], selected: new Set(), month: "", editingId: null, armedDelete: null, apiUrl: "", touched: false };
 
   var els = {
     assignmentsSelect: document.getElementById('assignments-select'),
@@ -365,6 +368,7 @@
     quickAddBtn: document.getElementById('quick-add-btn'),
     monthInput: document.getElementById('month-input'),
     selectCount: document.getElementById('select-count'),
+    optinSummary: document.getElementById('optin-summary'),
     selectAll: document.getElementById('select-all'),
     selectNone: document.getElementById('select-none'),
     participantList: document.getElementById('participant-list'),
@@ -629,21 +633,22 @@
     try { var s = localStorage.getItem(DATA_CACHE_KEY); return s ? JSON.parse(s) : null; } catch (e){ return null; }
   }
   function cacheState(){
-    try { localStorage.setItem(DATA_CACHE_KEY, JSON.stringify({ roster: state.roster, rounds: state.rounds, accessLog: state.accessLog })); } catch (e){}
+    try { localStorage.setItem(DATA_CACHE_KEY, JSON.stringify({ roster: state.roster, rounds: state.rounds, accessLog: state.accessLog, optIns: state.optIns })); } catch (e){}
   }
 
   function applyData(res){
-    var json = JSON.stringify({ roster: res.roster || [], rounds: res.rounds || [], accessLog: res.accessLog || [] });
+    var json = JSON.stringify({ roster: res.roster || [], rounds: res.rounds || [], accessLog: res.accessLog || [], optIns: res.optIns || [] });
     if (json === lastDataJson) return; // nothing changed since what's on screen
     lastDataJson = json;
     state.roster = (res.roster || []).slice().sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); });
     state.rounds = (res.rounds || []).slice().sort(function(a,b){ return (a.month||'').localeCompare(b.month||''); });
     state.accessLog = res.accessLog || [];
+    state.optIns = res.optIns || [];
 
     if (!state.touched){
       var lastMonth = state.rounds.length ? state.rounds[state.rounds.length-1].month : null;
       state.month = lastMonth ? nextMonth(lastMonth) : currentMonthStr();
-      state.selected = new Set(state.roster.map(function(p){ return p.id; }));
+      state.selected = defaultSelection(state.month);
     } else {
       // They already started picking people — keep their choices, minus anyone no longer on the roster.
       var ids = new Set(state.roster.map(function(p){ return p.id; }));
@@ -662,8 +667,31 @@
     });
   }
 
+  // ---------- opt-ins (members answer on the 1st-4th in the member app) ----------
+  function optInMapFor(month){
+    var map = {}; // personId -> 'yes' | 'no'
+    state.optIns.forEach(function(o){ if (o.month === month) map[o.personId] = o.response; });
+    return map;
+  }
+  // Once anyone has answered for a month, start from the people who said yes;
+  // before that, start from everyone (the old behavior).
+  function defaultSelection(month){
+    var answers = optInMapFor(month);
+    var anyAnswers = Object.keys(answers).length > 0;
+    return new Set(state.roster.filter(function(p){ return !anyAnswers || answers[p.id] === 'yes'; }).map(function(p){ return p.id; }));
+  }
+  function renderOptInSummary(answers){
+    var yes = 0, no = 0;
+    state.roster.forEach(function(p){ if (answers[p.id] === 'yes') yes++; else if (answers[p.id] === 'no') no++; });
+    if (!yes && !no){ els.optinSummary.hidden = true; return; }
+    els.optinSummary.hidden = false;
+    els.optinSummary.textContent = monthLabel(state.month) + ': ' + yes + ' in, ' + no + ' sitting out, ' + (state.roster.length - yes - no) + ' haven’t answered';
+  }
+
   // ---------- render: Month ----------
   function renderMonthTab(){
+    var answers = optInMapFor(state.month);
+    renderOptInSummary(answers);
     els.monthInput.value = state.month;
     els.participantList.innerHTML = '';
     if (!state.roster.length){
@@ -678,7 +706,9 @@
           updateSelectCount();
         });
         var badge = !p.wishlistLink ? h('span', { class:'badge-nolink', text:'no link' }) : null;
-        els.participantList.appendChild(h('label', { class:'person-row' }, [cb, h('span', { class:'person-name', text: p.name }), badge]));
+        var answerBadge = answers[p.id] === 'yes' ? h('span', { class:'badge-in', text:'in' })
+          : answers[p.id] === 'no' ? h('span', { class:'badge-out', text:'out' }) : null;
+        els.participantList.appendChild(h('label', { class:'person-row' }, [cb, h('span', { class:'person-name', text: p.name }), answerBadge, badge]));
       });
     }
     updateSelectCount();
@@ -799,6 +829,8 @@
   els.monthInput.addEventListener('change', function(){
     state.touched = true;
     state.month = els.monthInput.value || currentMonthStr();
+    state.selected = defaultSelection(state.month);
+    renderMonthTab();
     renderResultsForMonth(state.month);
     checkExistingNote();
   });
@@ -1151,7 +1183,7 @@
   <button type="button" id="updateBtn">Refresh</button>
 </div>
 <script>
-var APP_VERSION = "7";
+var APP_VERSION = "8";
 (function(){
   var bar = document.getElementById('updateBar');
   var btn = document.getElementById('updateBtn');

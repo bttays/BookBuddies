@@ -141,6 +141,12 @@
   .read-edit-actions button{ width:auto; }
   button.primary.small{ padding:8px 12px; font-size:0.78rem; width:auto; margin-top:0; }
 
+  .optin-card{ border-color:var(--accent); }
+  .optin-card[hidden]{ display:none; }
+  .optin-actions{ display:flex; flex-direction:column; gap:10px; }
+  .optin-actions[hidden]{ display:none; }
+  #optin-change[hidden]{ display:none; }
+
   .mylist-ok{ font-size:0.86rem; color:var(--accent-soft); margin-top:12px; line-height:1.5; }
   .mylist-ok[hidden]{ display:none; }
 
@@ -195,6 +201,18 @@
 
   <main id="main" hidden>
     <section id="tab-buddy" class="panel active">
+      <div class="card optin-card" id="optin-card" hidden>
+        <p class="result-eyebrow" id="optin-eyebrow"></p>
+        <p class="lede" id="optin-title"></p>
+        <p class="sub" id="optin-sub"></p>
+        <div class="optin-actions" id="optin-ask">
+          <button class="primary" id="optin-yes">Count me in</button>
+          <button class="ghost" id="optin-no">Sit this month out</button>
+        </div>
+        <button class="ghost small" id="optin-change" hidden>Change my answer</button>
+        <p class="error-note" id="optin-error" hidden></p>
+      </div>
+
       <div class="card" id="buddy-card">
         <p class="lede">Your book buddy</p>
         <p class="sub" id="buddy-status">Looking up your buddy…</p>
@@ -394,6 +412,15 @@
     mylistLink: document.getElementById('mylist-link'),
     mylistSaveBtn: document.getElementById('mylist-save-btn'),
     mylistOk: document.getElementById('mylist-ok'),
+    optinCard: document.getElementById('optin-card'),
+    optinEyebrow: document.getElementById('optin-eyebrow'),
+    optinTitle: document.getElementById('optin-title'),
+    optinSub: document.getElementById('optin-sub'),
+    optinAsk: document.getElementById('optin-ask'),
+    optinYes: document.getElementById('optin-yes'),
+    optinNo: document.getElementById('optin-no'),
+    optinChange: document.getElementById('optin-change'),
+    optinError: document.getElementById('optin-error'),
   };
 
   // ---------- saved copies of server data ----------
@@ -497,9 +524,100 @@
     els.errorNote.textContent = msg;
   }
 
+  // ---------- monthly opt-in ----------
+  // On the 1st through the 4th the server says the opt-in is "open", and this
+  // card asks whether they're joining. Matches are made automatically on the 5th.
+  var lastOptIn = null;
+  var lastBuddyError = null; // { err, data }, so the message can update after an answer
+  var optinEditing = false;
+
+  function monthNameOf(m){ return monthLabel(m).split(' ')[0]; }
+
+  function renderOptIn(optIn){
+    lastOptIn = optIn || null;
+    els.optinError.hidden = true;
+    if (!optIn || !optIn.open){ els.optinCard.hidden = true; return; }
+    var mo = monthNameOf(optIn.month);
+    var asking = !optIn.response || optinEditing;
+    els.optinCard.hidden = false;
+    els.optinAsk.hidden = !asking;
+    els.optinChange.hidden = asking;
+    if (asking){
+      els.optinEyebrow.textContent = mo + ' exchange';
+      els.optinTitle.textContent = 'Are you in for ' + mo + '?';
+      els.optinSub.textContent = 'Let us know by ' + mo + ' ' + optIn.lastDay + '. Matches go out on ' + mo + ' ' + optIn.matchDay + ', and only people who said yes get matched.';
+    } else if (optIn.response === 'yes'){
+      els.optinEyebrow.textContent = 'You’re in';
+      els.optinTitle.textContent = 'You’re in for ' + mo + '!';
+      els.optinSub.textContent = 'Matches go out on ' + mo + ' ' + optIn.matchDay + '. Check back then to see your book buddy.';
+    } else {
+      els.optinEyebrow.textContent = 'Sitting out';
+      els.optinTitle.textContent = 'Sitting out ' + mo;
+      els.optinSub.textContent = 'No worries! You can change your mind until ' + mo + ' ' + optIn.lastDay + '.';
+    }
+  }
+
+  function submitOptIn(answer){
+    if (!currentUser) return;
+    els.optinYes.disabled = els.optinNo.disabled = true;
+    els.optinError.hidden = true;
+    var url = CONFIG.API_URL + (CONFIG.API_URL.indexOf('?') >= 0 ? '&' : '?') +
+      'action=setOptIn&username=' + encodeURIComponent(currentUser) + '&answer=' + answer;
+    fetch(url).then(function(res){
+      if (!res.ok) throw new Error('network');
+      return res.json();
+    }).then(function(data){
+      if (data && data.ok){
+        optinEditing = false;
+        renderOptIn(data.optIn);
+        if (lastBuddyError) showBuddyError(lastBuddyError.err, lastBuddyError.data);
+        return;
+      }
+      if (data && data.error === 'window_closed'){
+        optinEditing = false;
+        renderOptIn(data.optIn);
+        return;
+      }
+      throw new Error('failed');
+    }).catch(function(){
+      els.optinError.hidden = false;
+      els.optinError.textContent = 'Couldn’t save your answer. Check your connection and try again.';
+    }).finally(function(){
+      els.optinYes.disabled = els.optinNo.disabled = false;
+    });
+  }
+
+  els.optinYes.addEventListener('click', function(){ submitOptIn('yes'); });
+  els.optinNo.addEventListener('click', function(){ submitOptIn('no'); });
+  els.optinChange.addEventListener('click', function(){ optinEditing = true; renderOptIn(lastOptIn); });
+
+  function showBuddyError(err, data){
+    lastBuddyError = { err: err, data: data };
+    var optIn = (data && data.optIn) || lastOptIn;
+    var mo = optIn ? monthNameOf(optIn.month) : '';
+    els.result.classList.remove('show');
+    els.buddyStatus.textContent = 'Hi ' + currentUser + '!';
+    if (err === 'not_in_round' && optIn && data.month === optIn.month && optIn.response === 'no'){
+      showError('You’re sitting out ' + mo + '. See you next month!');
+    } else if ((err === 'no_round' || err === 'not_in_round') && optIn && optIn.open){
+      showError('Matches for ' + mo + ' go out on ' + mo + ' ' + optIn.matchDay + '.');
+    } else if (err === 'no_round'){
+      showError('No pairing has been generated yet for this round. Check back soon.');
+    } else if (err === 'not_in_round'){
+      showError('Looks like you’re not part of this month’s round.');
+    } else {
+      showError('We couldn’t find you on the roster anymore. Open the menu and tap “Switch user,” or ask whoever runs Book Buddies.');
+    }
+  }
+
   function showResult(data){
     els.errorNote.hidden = true;
-    els.buddyStatus.textContent = 'Hi ' + data.yourName + '! Here’s who you’re sending a book to this month.';
+    lastBuddyError = null;
+    var optIn = data.optIn || lastOptIn;
+    var isPastRound = optIn && data.month && data.month !== optIn.month;
+    els.buddyStatus.textContent = isPastRound
+      ? 'Hi ' + data.yourName + '! Here’s your ' + monthNameOf(data.month) + ' book buddy.'
+      : 'Hi ' + data.yourName + '! Here’s who you’re sending a book to this month.';
     els.resultMonth.textContent = monthLabel(data.month) + ' book buddy';
     els.resultName.textContent = data.buddyName;
     if (data.buddyLink){
@@ -544,14 +662,10 @@
       if (!res.ok) throw { code: 'network' };
       return res.json();
     }).then(function(data){
+      renderOptIn(data && data.optIn);
       if (!data || data.ok === false){
-        var err = (data && data.error) || 'unknown';
         clearCached(buddyKey);
-        els.result.classList.remove('show');
-        els.buddyStatus.textContent = 'Hi ' + currentUser + '!';
-        if (err === 'no_round') showError('No pairing has been generated yet for this round — check back soon.');
-        else if (err === 'not_in_round') showError('Looks like you’re not part of this month’s round.');
-        else showError('We couldn’t find you on the roster anymore — open the menu and tap “Switch user,” or ask whoever runs Book Buddies.');
+        showBuddyError((data && data.error) || 'unknown', data || {});
         return;
       }
       writeCached(buddyKey, { month: data.month, yourName: data.yourName, buddyName: data.buddyName, buddyLink: data.buddyLink });
@@ -903,6 +1017,9 @@
     els.bdayAfterCard.hidden = true;
     els.result.classList.remove('show');
     els.errorNote.hidden = true;
+    optinEditing = false;
+    lastBuddyError = null;
+    renderOptIn(null);
     els.projCreator.value = '';
     mylistReset();
     els.landing.hidden = false;
@@ -1462,7 +1579,7 @@
   <button type="button" id="updateBtn">Refresh</button>
 </div>
 <script>
-var APP_VERSION = "8";
+var APP_VERSION = "9";
 (function(){
   var bar = document.getElementById('updateBar');
   var btn = document.getElementById('updateBtn');
