@@ -1020,6 +1020,7 @@
       if (!data || data.ok === false) throw new Error((data && data.error) || 'unknown');
       rosterList = (data.roster || []).slice().sort(function(a,b){ return a.name.localeCompare(b.name); });
       writeCached('roster', rosterList);
+      syncRenamedUser();
       els.browseInput.placeholder = 'e.g. steph';
       els.browseInput.disabled = false;
     }).catch(function(){
@@ -1222,6 +1223,21 @@
       if (normHandle(rosterList[i].name) === t || normHandle(rosterList[i].id) === t) return rosterList[i];
     }
     return null;
+  }
+
+  // If an admin renamed this person on the roster (e.g. a new Instagram
+  // handle), switch the remembered name over so notifications and the menu
+  // use the new one. The roster id never changes, so the old name still matches.
+  function syncRenamedUser(){
+    if (!currentUser) return;
+    var p = findInRoster(currentUser);
+    if (!p || p.name === currentUser) return;
+    var oldName = currentUser;
+    currentUser = p.name;
+    rememberUser(p.name);
+    els.menuUser.textContent = '@' + p.name;
+    if (els.projCreator.value === oldName) els.projCreator.value = p.name;
+    linkPushUser();
   }
 
   function openMenu(){ els.menu.hidden = false; els.menuBackdrop.hidden = false; els.menuBtn.setAttribute('aria-expanded', 'true'); }
@@ -1827,7 +1843,7 @@
   <button type="button" id="updateBtn">Refresh</button>
 </div>
 <script>
-var APP_VERSION = "11";
+var APP_VERSION = "12";
 (function(){
   var bar = document.getElementById('updateBar');
   var btn = document.getElementById('updateBtn');

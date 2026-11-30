@@ -364,7 +364,7 @@
     API_URL: "", // optional: hardcode the Apps Script URL here. Normally leave blank — it's read automatically from config.js (or index.html).
     // Instagram usernames allowed into this admin page (lowercase, no @).
     // NOTE: this is a convenience gate in the page itself, not real security.
-    ADMINS: ["carogetsbooked", "stephbetweenpages"]
+    ADMINS: ["bttay.reads", "stephbetweenpages"]
   };
   // config.js is loaded just above, so the backend link is known right away.
   if (!CONFIG.API_URL && window.BOOK_BUDDIES_CONFIG && window.BOOK_BUDDIES_CONFIG.API_URL &&
@@ -1259,7 +1259,7 @@
   <button type="button" id="updateBtn">Refresh</button>
 </div>
 <script>
-var APP_VERSION = "9";
+var APP_VERSION = "10";
 (function(){
   var bar = document.getElementById('updateBar');
   var btn = document.getElementById('updateBtn');
