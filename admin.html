@@ -647,11 +647,15 @@
   // ---------- data ----------
   function rosterById(id){ return state.roster.find(function(p){ return p.id === id; }); }
   function noteDate(iso){ var d = new Date(iso); return isNaN(d) ? '' : (d.getMonth()+1) + '/' + d.getDate(); }
-  // The receiver's current "note to your book buddy", if they've left one.
-  function receiverNoteEl(receiverId){
-    var r = rosterById(receiverId);
-    if (!r || !r.note) return null;
-    return h('p', { class:'match-note', text:'Their note: ' + r.note });
+  // A kept note applies every month; any other note only in the month it was written.
+  function noteForMonth(person, month){
+    if (!person || !person.note) return '';
+    return (person.noteKeep || person.noteMonth === month) ? person.note : '';
+  }
+  // The receiver's "note to your book buddy" for that round, if they left one.
+  function receiverNoteEl(receiverId, month){
+    var n = noteForMonth(rosterById(receiverId), month);
+    return n ? h('p', { class:'match-note', text:'Their note: ' + n }) : null;
   }
 
   // ---------- saved copy of server data ----------
@@ -763,7 +767,7 @@
       var card = h('div', { class:'match-card' }, [
         h('p', { class:'match-pair' }, [document.createTextNode(p.giverName + ' → ')].concat([h('b', { text: p.receiverName })])),
         p.receiverLink ? h('a', { class:'match-link', href:p.receiverLink, target:'_blank', rel:'noopener', text:p.receiverLink }) : h('span', { class:'match-link', text:'no wishlist link on file' }),
-        receiverNoteEl(p.receiverId),
+        receiverNoteEl(p.receiverId, round.month),
       ]);
       card.appendChild(h('div', { class:'match-actions' }, [
         h('button', { class:'ghost small', onclick: function(){ copyText(messageFor(p.giverName, p.receiverName, p.receiverLink)); } }, [document.createTextNode('Copy message')]),
@@ -820,7 +824,7 @@
       var card = h('div', { class:'match-card' }, [
         h('p', { class:'match-pair' }, [document.createTextNode(p.giverName + ' → ')].concat([h('b', { text: p.receiverName })])),
         p.receiverLink ? h('a', { class:'match-link', href:p.receiverLink, target:'_blank', rel:'noopener', text:p.receiverLink }) : h('span', { class:'match-link', text:'no wishlist link on file' }),
-        receiverNoteEl(p.receiverId),
+        receiverNoteEl(p.receiverId, round.month),
       ]);
       card.appendChild(h('div', { class:'match-actions' }, [
         h('button', { class:'ghost small', onclick: function(){ copyText(messageFor(p.giverName, p.receiverName, p.receiverLink)); } }, [document.createTextNode('Copy message')]),
@@ -952,7 +956,8 @@
           : h('span', { class:'roster-link empty-link', text:'No wishlist link yet' }));
         var bLabel = birthdayLabel(p.birthday);
         if (bLabel) main.appendChild(h('div', { class:'roster-birthday', text:'Birthday: ' + bLabel }));
-        if (p.note) main.appendChild(h('div', { class:'roster-note', text:'Note: ' + p.note + (p.noteUpdatedAt ? ' (' + noteDate(p.noteUpdatedAt) + ')' : '') }));
+        var n = noteForMonth(p, currentMonthStr());
+        if (n) main.appendChild(h('div', { class:'roster-note', text:'Note: ' + n + (p.noteKeep ? ' (kept every month)' : ' (' + monthLabel(p.noteMonth).split(' ')[0] + ' only)') }));
       }
       row.appendChild(main);
 
@@ -1271,7 +1276,7 @@
   <button type="button" id="updateBtn">Refresh</button>
 </div>
 <script>
-var APP_VERSION = "11";
+var APP_VERSION = "12";
 (function(){
   var bar = document.getElementById('updateBar');
   var btn = document.getElementById('updateBtn');

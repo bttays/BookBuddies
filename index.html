@@ -162,6 +162,9 @@
   #optin-done[hidden], #optin-note-box[hidden], #optin-note-box [hidden]{ display:none; }
   .optin-note{ margin-top:16px; padding-top:16px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:8px; }
   .optin-note .field-hint{ margin:0; }
+  .note-keep{ display:flex; align-items:center; gap:10px; font-size:0.88rem; color:var(--ink); cursor:pointer; margin:2px 0 12px; }
+  .optin-note .note-keep{ margin-bottom:4px; }
+  .note-keep input{ width:19px; height:19px; accent-color:var(--primary); flex:0 0 auto; margin:0; }
   .optin-note button.primary{ margin-top:0; }
 
   .track{ margin-top:16px; padding-top:16px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:10px; }
@@ -256,6 +259,7 @@
             <p class="field-hint">Out of town, prefer paperbacks, already own something on your list? Only whoever is sending you a book sees this. Please don’t include your address.</p>
             <textarea id="optin-note-text" rows="3" maxlength="300" placeholder="e.g. I’m out of town Dec 12–20, so anything arriving then may sit on my porch!"></textarea>
             <p class="field-hint" id="optin-note-count"></p>
+            <label class="note-keep"><input type="checkbox" id="optin-note-keep"> Keep this as my note for future months</label>
             <button class="primary" id="optin-note-save">Save my note</button>
             <p class="mylist-ok" id="optin-note-ok" hidden></p>
             <p class="error-note" id="optin-note-error" hidden></p>
@@ -434,13 +438,14 @@
 
       <div class="card">
         <p class="lede">Note to your book buddy</p>
-        <p class="sub">Out of town for part of the month? Prefer paperbacks, or already own something on your list? Leave a note. Only whoever is sending you a book sees it (plus the admins). Please don’t put your address here.</p>
+        <p class="sub">Out of town for part of the month? Prefer paperbacks, or already own something on your list? Leave a note. Only whoever is sending you a book sees it (plus the admins). It clears at the end of the month unless you tick “Keep.” Please don’t put your address here.</p>
         <div id="note-edit" hidden>
           <div class="field-row">
             <label class="field-label" for="note-text">Your note</label>
             <textarea id="note-text" rows="4" maxlength="300" placeholder="e.g. I’m out of town Dec 12–20, so anything arriving then may sit on my porch!"></textarea>
             <p class="field-hint" id="note-count"></p>
           </div>
+          <label class="note-keep"><input type="checkbox" id="note-keep"> Keep this as my note for future months</label>
           <button class="primary" id="note-save-btn">Save my note</button>
           <p class="mylist-ok" id="note-ok" hidden></p>
           <p class="error-note" id="note-error" hidden></p>
@@ -679,7 +684,7 @@
     els.optinAsk.hidden = !asking;
     els.optinDone.hidden = asking;
     els.optinNoteBox.hidden = optIn.response !== 'yes';
-    if (optIn.myNote) setNoteEverywhere(optIn.myNote.text, optIn.myNote.updatedAt, true);
+    if (optIn.myNote) setNoteEverywhere(optIn.myNote.text, optIn.myNote.updatedAt, optIn.myNote.keep, true);
     if (asking){
       els.optinEyebrow.textContent = mo + ' exchange';
       els.optinTitle.textContent = 'Are you in for ' + mo + '?';
@@ -1824,7 +1829,7 @@
     els.noteEdit.hidden = true;
     els.noteLoading.hidden = false;
     els.noteLoading.textContent = 'Loading…';
-    noteEditors.forEach(function(ed){ ed.text.value = ''; ed.saved = ''; ed.savedAt = ''; ed.ok.hidden = true; ed.error.hidden = true; });
+    noteEditors.forEach(function(ed){ ed.text.value = ''; ed.keep.checked = false; ed.saved = ''; ed.savedAt = ''; ed.savedKeep = false; ed.ok.hidden = true; ed.error.hidden = true; ed.render(); });
   }
 
   // Loads the signed-in user's current link into the form. Skipped if it's
@@ -1851,7 +1856,7 @@
       els.mylistHello.textContent = 'Hi ' + data.name + '! This is the link your buddy and everyone else sees. Paste in a new one any time.';
       els.mylistLink.value = data.wishlistLink || '';
       els.mylistEdit.hidden = false;
-      setNoteEverywhere(data.note || '', data.noteUpdatedAt, true);
+      setNoteEverywhere(data.note || '', data.noteUpdatedAt, data.noteKeep, true);
       els.noteLoading.hidden = true;
       els.noteEdit.hidden = false;
     }).catch(function(){
@@ -1895,6 +1900,8 @@
   function makeNoteEditor(prefix){
     var ed = {
       text: document.getElementById(prefix + '-text'),
+      keep: document.getElementById(prefix + '-keep'),
+      savedKeep: false,
       count: document.getElementById(prefix + '-count'),
       save: document.getElementById(prefix + '-save') || document.getElementById(prefix + '-save-btn'),
       ok: document.getElementById(prefix + '-ok'),
@@ -1903,21 +1910,30 @@
     };
     ed.render = function(){
       var left = NOTE_MAX - ed.text.value.length;
-      ed.count.textContent = left + ' characters left' + (ed.savedAt ? ' · last saved ' + shortDate(ed.savedAt) : '');
+      var when = ed.keep.checked ? 'Carries over every month until you change it.' : 'Clears at the end of ' + thisMonthName() + '.';
+      ed.count.textContent = left + ' characters left · ' + when + (ed.savedAt ? ' Last saved ' + shortDate(ed.savedAt) + '.' : '');
     };
+    ed.isDirty = function(){ return ed.text.value !== ed.saved || ed.keep.checked !== ed.savedKeep; };
     ed.text.addEventListener('input', function(){ ed.ok.hidden = true; ed.render(); });
+    ed.keep.addEventListener('change', function(){ ed.ok.hidden = true; ed.render(); });
     ed.save.addEventListener('click', function(){ saveNote(ed); });
     return ed;
   }
   var noteEditors = [makeNoteEditor('note'), makeNoteEditor('optin-note')];
 
-  // fromServer: don't overwrite something the person is in the middle of typing.
-  function setNoteEverywhere(text, updatedAt, fromServer){
+  function thisMonthName(){
+    if (lastOptIn && lastOptIn.month) return monthNameOf(lastOptIn.month);
+    return ['January','February','March','April','May','June','July','August','September','October','November','December'][new Date().getMonth()];
+  }
+
+  // fromServer: don't overwrite something the person is in the middle of editing.
+  function setNoteEverywhere(text, updatedAt, keep, fromServer){
     noteEditors.forEach(function(ed){
-      var editing = ed.text.value !== ed.saved;
+      var editing = ed.isDirty();
       ed.saved = text || '';
       ed.savedAt = updatedAt || '';
-      if (!(fromServer && editing)) ed.text.value = ed.saved;
+      ed.savedKeep = !!keep;
+      if (!(fromServer && editing)){ ed.text.value = ed.saved; ed.keep.checked = ed.savedKeep; }
       ed.render();
     });
   }
@@ -1928,12 +1944,14 @@
     if (note.length > NOTE_MAX){ ed.error.hidden = false; ed.error.textContent = 'Keep it under ' + NOTE_MAX + ' characters.'; return; }
     if (mylistNotConnected()) return;
     ed.save.disabled = true;
-    mylistCall('updateMyNote', { username: currentUser, note: note }).then(function(data){
+    mylistCall('updateMyNote', { username: currentUser, note: note, keep: ed.keep.checked ? '1' : '' }).then(function(data){
       if (!data || data.ok === false) throw new Error((data && data.error) || 'failed');
-      setNoteEverywhere(data.note, data.noteUpdatedAt, false);
-      if (lastOptIn) lastOptIn.myNote = { text: data.note, updatedAt: data.noteUpdatedAt };
+      setNoteEverywhere(data.note, data.noteUpdatedAt, data.noteKeep, false);
+      if (lastOptIn) lastOptIn.myNote = { text: data.note, updatedAt: data.noteUpdatedAt, keep: data.noteKeep };
       ed.ok.hidden = false;
-      ed.ok.textContent = data.note ? 'Saved! Whoever is sending you a book will see this.' : 'Note cleared.';
+      ed.ok.textContent = !data.note ? 'Note cleared.'
+        : data.noteKeep ? 'Saved! Your buddy will see this every month until you change it.'
+        : 'Saved! Whoever is sending you a book this month will see this.';
     }).catch(function(){
       ed.error.hidden = false;
       ed.error.textContent = 'Couldn’t save your note. Check your connection and try again.';
@@ -1966,7 +1984,7 @@
   <button type="button" id="updateBtn">Refresh</button>
 </div>
 <script>
-var APP_VERSION = "14";
+var APP_VERSION = "15";
 (function(){
   var bar = document.getElementById('updateBar');
   var btn = document.getElementById('updateBtn');
