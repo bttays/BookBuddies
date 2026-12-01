@@ -159,7 +159,8 @@
   .optin-card[hidden]{ display:none; }
   .optin-actions{ display:flex; flex-direction:column; gap:10px; }
   .optin-actions[hidden]{ display:none; }
-  #optin-change[hidden]{ display:none; }
+  #optin-done[hidden]{ display:none; }
+  #optin-change{ align-self:flex-start; }
 
   .track{ margin-top:16px; padding-top:16px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:10px; }
   .track[hidden], .track p[hidden], #gift-card [hidden]{ display:none; }
@@ -174,6 +175,15 @@
   .reveal{ margin-top:14px; padding:14px; background:var(--surface-2); border-radius:12px; }
 
   #push-card[hidden], #push-card [hidden]{ display:none; }
+
+  textarea{ font-family:var(--font-body); font-size:1rem; padding:12px 14px; border-radius:10px; border:1px solid var(--border); background:var(--paper); color:var(--ink); width:100%; resize:vertical; min-height:96px; line-height:1.45; }
+  textarea:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  #note-edit[hidden], #note-loading[hidden], #note-ok[hidden], #note-error[hidden]{ display:none; }
+  .buddy-note{ margin-top:14px; padding:12px 14px; background:var(--surface-2); border-left:3px solid var(--accent); border-radius:10px; }
+  .buddy-note[hidden]{ display:none; }
+  .buddy-note .result-eyebrow{ margin-bottom:4px; }
+  .buddy-note-text{ margin:0; font-size:0.92rem; line-height:1.5; white-space:pre-wrap; word-break:break-word; }
+  .buddy-note-date{ margin:6px 0 0; font-size:0.72rem; color:var(--ink-soft); font-family:var(--font-mono); }
 
   .mylist-ok{ font-size:0.86rem; color:var(--accent-soft); margin-top:12px; line-height:1.5; }
   .mylist-ok[hidden]{ display:none; }
@@ -205,7 +215,7 @@
       <button class="menu-item" type="button" data-tab="birthdays">Birthdays</button>
       <button class="menu-item" type="button" data-tab="collabs">Collabs</button>
       <button class="menu-item" type="button" data-tab="group-reads">Group Reads</button>
-      <button class="menu-item" type="button" data-tab="my-list">My Wishlist</button>
+      <button class="menu-item" type="button" data-tab="my-list">My Wishlist &amp; Note</button>
       <div class="menu-sep"></div>
       <p class="menu-user">Signed in as <span id="menu-user"></span></p>
       <button class="menu-item switch" type="button" id="switch-user-btn">Not you? Switch user</button>
@@ -237,7 +247,10 @@
           <button class="primary" id="optin-yes">Count me in</button>
           <button class="ghost" id="optin-no">Sit this month out</button>
         </div>
-        <button class="ghost small" id="optin-change" hidden>Change my answer</button>
+        <div class="optin-actions" id="optin-done" hidden>
+          <button class="ghost" id="optin-note">Leave a note for your buddy</button>
+          <button class="ghost small" id="optin-change">Change my answer</button>
+        </div>
         <p class="error-note" id="optin-error" hidden></p>
       </div>
 
@@ -252,6 +265,11 @@
           <p class="result-sub">Send them a book from their wishlist:</p>
           <a class="result-link" id="result-link" target="_blank" rel="noopener"></a>
           <button class="ghost" id="copy-btn">Copy wishlist link</button>
+          <div class="buddy-note" id="buddy-note" hidden>
+            <p class="result-eyebrow">Note from your buddy</p>
+            <p class="buddy-note-text" id="buddy-note-text"></p>
+            <p class="buddy-note-date" id="buddy-note-date"></p>
+          </div>
 
           <div class="track" id="give-track" hidden>
             <p class="track-warn" id="give-waiting" hidden></p>
@@ -403,6 +421,22 @@
           <p class="mylist-ok" id="mylist-ok" hidden></p>
         </div>
       </div>
+
+      <div class="card">
+        <p class="lede">Note to your book buddy</p>
+        <p class="sub">Out of town for part of the month? Prefer paperbacks, or already own something on your list? Leave a note. Only whoever is sending you a book sees it (plus the admins). Please don’t put your address here.</p>
+        <div id="note-edit" hidden>
+          <div class="field-row">
+            <label class="field-label" for="note-text">Your note</label>
+            <textarea id="note-text" rows="4" maxlength="300" placeholder="e.g. I’m out of town Dec 12–20, so anything arriving then may sit on my porch!"></textarea>
+            <p class="field-hint" id="note-count"></p>
+          </div>
+          <button class="primary" id="note-save-btn">Save my note</button>
+          <p class="mylist-ok" id="note-ok" hidden></p>
+          <p class="error-note" id="note-error" hidden></p>
+        </div>
+        <p class="sub" id="note-loading" style="margin:0;">Loading…</p>
+      </div>
     </section>
   </main>
 </div>
@@ -481,6 +515,8 @@
     optinYes: document.getElementById('optin-yes'),
     optinNo: document.getElementById('optin-no'),
     optinChange: document.getElementById('optin-change'),
+    optinDone: document.getElementById('optin-done'),
+    optinNote: document.getElementById('optin-note'),
     optinError: document.getElementById('optin-error'),
     giveTrack: document.getElementById('give-track'),
     giveWaiting: document.getElementById('give-waiting'),
@@ -497,6 +533,16 @@
     revealBtn: document.getElementById('reveal-btn'),
     giftHint: document.getElementById('gift-hint'),
     giftError: document.getElementById('gift-error'),
+    buddyNote: document.getElementById('buddy-note'),
+    buddyNoteText: document.getElementById('buddy-note-text'),
+    buddyNoteDate: document.getElementById('buddy-note-date'),
+    noteEdit: document.getElementById('note-edit'),
+    noteText: document.getElementById('note-text'),
+    noteCount: document.getElementById('note-count'),
+    noteSaveBtn: document.getElementById('note-save-btn'),
+    noteOk: document.getElementById('note-ok'),
+    noteError: document.getElementById('note-error'),
+    noteLoading: document.getElementById('note-loading'),
     pushCard: document.getElementById('push-card'),
     pushSub: document.getElementById('push-sub'),
     pushBtn: document.getElementById('push-btn'),
@@ -621,7 +667,8 @@
     var asking = !optIn.response || optinEditing;
     els.optinCard.hidden = false;
     els.optinAsk.hidden = !asking;
-    els.optinChange.hidden = asking;
+    els.optinDone.hidden = asking;
+    els.optinNote.hidden = optIn.response !== 'yes';
     if (asking){
       els.optinEyebrow.textContent = mo + ' exchange';
       els.optinTitle.textContent = 'Are you in for ' + mo + '?';
@@ -669,6 +716,7 @@
 
   els.optinYes.addEventListener('click', function(){ submitOptIn('yes'); });
   els.optinNo.addEventListener('click', function(){ submitOptIn('no'); });
+  els.optinNote.addEventListener('click', function(){ showTab('my-list'); });
   els.optinChange.addEventListener('click', function(){ optinEditing = true; renderOptIn(lastOptIn); });
 
   // ---------- gift tracker ----------
@@ -874,6 +922,10 @@
       els.resultLink.style.display = 'none';
       els.copyBtn.style.display = 'none';
     }
+    var note = data.buddyNote || {};
+    els.buddyNote.hidden = !note.text;
+    els.buddyNoteText.textContent = note.text || '';
+    els.buddyNoteDate.textContent = note.updatedAt ? 'Updated ' + shortDate(note.updatedAt) : '';
     els.result.classList.add('show');
   }
 
@@ -913,7 +965,7 @@
         showBuddyError((data && data.error) || 'unknown', data || {});
         return;
       }
-      writeCached(buddyKey, { month: data.month, yourName: data.yourName, buddyName: data.buddyName, buddyLink: data.buddyLink });
+      writeCached(buddyKey, { month: data.month, yourName: data.yourName, buddyName: data.buddyName, buddyLink: data.buddyLink, buddyNote: data.buddyNote });
       showResult(data);
     }).catch(function(){
       if (cachedBuddy){
@@ -1759,6 +1811,12 @@
     els.mylistError.hidden = true;
     els.mylistOk.hidden = true;
     els.mylistHello.textContent = 'Loading…';
+    els.noteEdit.hidden = true;
+    els.noteLoading.hidden = false;
+    els.noteLoading.textContent = 'Loading…';
+    els.noteText.value = '';
+    els.noteOk.hidden = true;
+    els.noteError.hidden = true;
   }
 
   // Loads the signed-in user's current link into the form. Skipped if it's
@@ -1775,6 +1833,7 @@
       if (who !== currentUser) return; // signed out / switched while loading
       if (!data || data.ok === false){
         els.mylistHello.textContent = '';
+        els.noteLoading.hidden = true;
         mylistShowError(data && data.error === 'no_match'
           ? 'We couldn’t find you on the roster anymore — open the menu and tap “Switch user,” or ask whoever runs Book Buddies.'
           : 'Something went wrong — try again.');
@@ -1784,8 +1843,13 @@
       els.mylistHello.textContent = 'Hi ' + data.name + '! This is the link your buddy and everyone else sees. Paste in a new one any time.';
       els.mylistLink.value = data.wishlistLink || '';
       els.mylistEdit.hidden = false;
+      els.noteText.value = data.note || '';
+      noteUpdateCount(data.noteUpdatedAt);
+      els.noteLoading.hidden = true;
+      els.noteEdit.hidden = false;
     }).catch(function(){
       els.mylistHello.textContent = '';
+      els.noteLoading.hidden = true;
       mylistShowError('Could not reach the server — try again.');
     });
   }
@@ -1817,6 +1881,35 @@
     });
   }
 
+  // ---------- note to your book buddy ----------
+  var NOTE_MAX = 300;
+  var noteSavedAt = '';
+  function noteUpdateCount(updatedAt){
+    if (updatedAt !== undefined) noteSavedAt = updatedAt || '';
+    var left = NOTE_MAX - els.noteText.value.length;
+    els.noteCount.textContent = left + ' characters left' + (noteSavedAt ? ' · last saved ' + shortDate(noteSavedAt) : '');
+  }
+  els.noteText.addEventListener('input', function(){ els.noteOk.hidden = true; noteUpdateCount(); });
+
+  function noteSave(){
+    var note = els.noteText.value.trim();
+    els.noteOk.hidden = true; els.noteError.hidden = true;
+    if (note.length > NOTE_MAX){ els.noteError.hidden = false; els.noteError.textContent = 'Keep it under ' + NOTE_MAX + ' characters.'; return; }
+    if (mylistNotConnected()) return;
+    els.noteSaveBtn.disabled = true;
+    mylistCall('updateMyNote', { username: currentUser, note: note }).then(function(data){
+      if (!data || data.ok === false) throw new Error((data && data.error) || 'failed');
+      els.noteText.value = data.note;
+      noteUpdateCount(data.noteUpdatedAt);
+      els.noteOk.hidden = false;
+      els.noteOk.textContent = data.note ? 'Saved! Whoever is sending you a book will see this.' : 'Note cleared.';
+    }).catch(function(){
+      els.noteError.hidden = false;
+      els.noteError.textContent = 'Couldn’t save your note. Check your connection and try again.';
+    }).finally(function(){ els.noteSaveBtn.disabled = false; });
+  }
+  els.noteSaveBtn.addEventListener('click', noteSave);
+
   els.mylistSaveBtn.addEventListener('click', mylistSave);
   els.mylistLink.addEventListener('keydown', function(e){ if (e.key === 'Enter') mylistSave(); });
 
@@ -1843,7 +1936,7 @@
   <button type="button" id="updateBtn">Refresh</button>
 </div>
 <script>
-var APP_VERSION = "12";
+var APP_VERSION = "13";
 (function(){
   var bar = document.getElementById('updateBar');
   var btn = document.getElementById('updateBtn');
