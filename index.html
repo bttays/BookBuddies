@@ -159,8 +159,10 @@
   .optin-card[hidden]{ display:none; }
   .optin-actions{ display:flex; flex-direction:column; gap:10px; }
   .optin-actions[hidden]{ display:none; }
-  #optin-done[hidden]{ display:none; }
-  #optin-change{ align-self:flex-start; }
+  #optin-done[hidden], #optin-note-box[hidden], #optin-note-box [hidden]{ display:none; }
+  .optin-note{ margin-top:16px; padding-top:16px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:8px; }
+  .optin-note .field-hint{ margin:0; }
+  .optin-note button.primary{ margin-top:0; }
 
   .track{ margin-top:16px; padding-top:16px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:10px; }
   .track[hidden], .track p[hidden], #gift-card [hidden]{ display:none; }
@@ -247,9 +249,17 @@
           <button class="primary" id="optin-yes">Count me in</button>
           <button class="ghost" id="optin-no">Sit this month out</button>
         </div>
-        <div class="optin-actions" id="optin-done" hidden>
-          <button class="ghost" id="optin-note">Leave a note for your buddy</button>
+        <div id="optin-done" hidden>
           <button class="ghost small" id="optin-change">Change my answer</button>
+          <div class="optin-note" id="optin-note-box" hidden>
+            <label class="field-label" for="optin-note-text">Note to your book buddy (optional)</label>
+            <p class="field-hint">Out of town, prefer paperbacks, already own something on your list? Only whoever is sending you a book sees this. Please don’t include your address.</p>
+            <textarea id="optin-note-text" rows="3" maxlength="300" placeholder="e.g. I’m out of town Dec 12–20, so anything arriving then may sit on my porch!"></textarea>
+            <p class="field-hint" id="optin-note-count"></p>
+            <button class="primary" id="optin-note-save">Save my note</button>
+            <p class="mylist-ok" id="optin-note-ok" hidden></p>
+            <p class="error-note" id="optin-note-error" hidden></p>
+          </div>
         </div>
         <p class="error-note" id="optin-error" hidden></p>
       </div>
@@ -516,7 +526,7 @@
     optinNo: document.getElementById('optin-no'),
     optinChange: document.getElementById('optin-change'),
     optinDone: document.getElementById('optin-done'),
-    optinNote: document.getElementById('optin-note'),
+    optinNoteBox: document.getElementById('optin-note-box'),
     optinError: document.getElementById('optin-error'),
     giveTrack: document.getElementById('give-track'),
     giveWaiting: document.getElementById('give-waiting'),
@@ -668,7 +678,8 @@
     els.optinCard.hidden = false;
     els.optinAsk.hidden = !asking;
     els.optinDone.hidden = asking;
-    els.optinNote.hidden = optIn.response !== 'yes';
+    els.optinNoteBox.hidden = optIn.response !== 'yes';
+    if (optIn.myNote) setNoteEverywhere(optIn.myNote.text, optIn.myNote.updatedAt, true);
     if (asking){
       els.optinEyebrow.textContent = mo + ' exchange';
       els.optinTitle.textContent = 'Are you in for ' + mo + '?';
@@ -716,7 +727,6 @@
 
   els.optinYes.addEventListener('click', function(){ submitOptIn('yes'); });
   els.optinNo.addEventListener('click', function(){ submitOptIn('no'); });
-  els.optinNote.addEventListener('click', function(){ showTab('my-list'); });
   els.optinChange.addEventListener('click', function(){ optinEditing = true; renderOptIn(lastOptIn); });
 
   // ---------- gift tracker ----------
@@ -1814,9 +1824,7 @@
     els.noteEdit.hidden = true;
     els.noteLoading.hidden = false;
     els.noteLoading.textContent = 'Loading…';
-    els.noteText.value = '';
-    els.noteOk.hidden = true;
-    els.noteError.hidden = true;
+    noteEditors.forEach(function(ed){ ed.text.value = ''; ed.saved = ''; ed.savedAt = ''; ed.ok.hidden = true; ed.error.hidden = true; });
   }
 
   // Loads the signed-in user's current link into the form. Skipped if it's
@@ -1843,8 +1851,7 @@
       els.mylistHello.textContent = 'Hi ' + data.name + '! This is the link your buddy and everyone else sees. Paste in a new one any time.';
       els.mylistLink.value = data.wishlistLink || '';
       els.mylistEdit.hidden = false;
-      els.noteText.value = data.note || '';
-      noteUpdateCount(data.noteUpdatedAt);
+      setNoteEverywhere(data.note || '', data.noteUpdatedAt, true);
       els.noteLoading.hidden = true;
       els.noteEdit.hidden = false;
     }).catch(function(){
@@ -1882,33 +1889,56 @@
   }
 
   // ---------- note to your book buddy ----------
+  // The same note can be edited in two places (the opt-in card and the
+  // My Wishlist & Note tab). Saving in one updates the other.
   var NOTE_MAX = 300;
-  var noteSavedAt = '';
-  function noteUpdateCount(updatedAt){
-    if (updatedAt !== undefined) noteSavedAt = updatedAt || '';
-    var left = NOTE_MAX - els.noteText.value.length;
-    els.noteCount.textContent = left + ' characters left' + (noteSavedAt ? ' · last saved ' + shortDate(noteSavedAt) : '');
+  function makeNoteEditor(prefix){
+    var ed = {
+      text: document.getElementById(prefix + '-text'),
+      count: document.getElementById(prefix + '-count'),
+      save: document.getElementById(prefix + '-save') || document.getElementById(prefix + '-save-btn'),
+      ok: document.getElementById(prefix + '-ok'),
+      error: document.getElementById(prefix + '-error'),
+      saved: '', savedAt: ''
+    };
+    ed.render = function(){
+      var left = NOTE_MAX - ed.text.value.length;
+      ed.count.textContent = left + ' characters left' + (ed.savedAt ? ' · last saved ' + shortDate(ed.savedAt) : '');
+    };
+    ed.text.addEventListener('input', function(){ ed.ok.hidden = true; ed.render(); });
+    ed.save.addEventListener('click', function(){ saveNote(ed); });
+    return ed;
   }
-  els.noteText.addEventListener('input', function(){ els.noteOk.hidden = true; noteUpdateCount(); });
+  var noteEditors = [makeNoteEditor('note'), makeNoteEditor('optin-note')];
 
-  function noteSave(){
-    var note = els.noteText.value.trim();
-    els.noteOk.hidden = true; els.noteError.hidden = true;
-    if (note.length > NOTE_MAX){ els.noteError.hidden = false; els.noteError.textContent = 'Keep it under ' + NOTE_MAX + ' characters.'; return; }
+  // fromServer: don't overwrite something the person is in the middle of typing.
+  function setNoteEverywhere(text, updatedAt, fromServer){
+    noteEditors.forEach(function(ed){
+      var editing = ed.text.value !== ed.saved;
+      ed.saved = text || '';
+      ed.savedAt = updatedAt || '';
+      if (!(fromServer && editing)) ed.text.value = ed.saved;
+      ed.render();
+    });
+  }
+
+  function saveNote(ed){
+    var note = ed.text.value.trim();
+    ed.ok.hidden = true; ed.error.hidden = true;
+    if (note.length > NOTE_MAX){ ed.error.hidden = false; ed.error.textContent = 'Keep it under ' + NOTE_MAX + ' characters.'; return; }
     if (mylistNotConnected()) return;
-    els.noteSaveBtn.disabled = true;
+    ed.save.disabled = true;
     mylistCall('updateMyNote', { username: currentUser, note: note }).then(function(data){
       if (!data || data.ok === false) throw new Error((data && data.error) || 'failed');
-      els.noteText.value = data.note;
-      noteUpdateCount(data.noteUpdatedAt);
-      els.noteOk.hidden = false;
-      els.noteOk.textContent = data.note ? 'Saved! Whoever is sending you a book will see this.' : 'Note cleared.';
+      setNoteEverywhere(data.note, data.noteUpdatedAt, false);
+      if (lastOptIn) lastOptIn.myNote = { text: data.note, updatedAt: data.noteUpdatedAt };
+      ed.ok.hidden = false;
+      ed.ok.textContent = data.note ? 'Saved! Whoever is sending you a book will see this.' : 'Note cleared.';
     }).catch(function(){
-      els.noteError.hidden = false;
-      els.noteError.textContent = 'Couldn’t save your note. Check your connection and try again.';
-    }).finally(function(){ els.noteSaveBtn.disabled = false; });
+      ed.error.hidden = false;
+      ed.error.textContent = 'Couldn’t save your note. Check your connection and try again.';
+    }).finally(function(){ ed.save.disabled = false; });
   }
-  els.noteSaveBtn.addEventListener('click', noteSave);
 
   els.mylistSaveBtn.addEventListener('click', mylistSave);
   els.mylistLink.addEventListener('keydown', function(e){ if (e.key === 'Enter') mylistSave(); });
@@ -1936,7 +1966,7 @@
   <button type="button" id="updateBtn">Refresh</button>
 </div>
 <script>
-var APP_VERSION = "13";
+var APP_VERSION = "14";
 (function(){
   var bar = document.getElementById('updateBar');
   var btn = document.getElementById('updateBtn');
