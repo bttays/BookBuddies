@@ -225,7 +225,7 @@
     <section id="tab-month" class="panel active">
       <div class="card">
         <p class="section-title">Who's in this round?</p>
-        <p class="section-sub">Pick participants, then generate this month's buddy pairings. Members say whether they're in on the 1st–4th, and the round is generated automatically on the 5th from everyone who said yes.</p>
+        <p class="section-sub">Pick participants, then generate this month's buddy pairings. Members say whether they're in on the 1st–3rd, and the round is generated automatically on the 4th from everyone who said yes.</p>
         <p class="count-label" id="optin-summary" hidden></p>
         <div class="field-row">
           <label class="field-label" for="month-input">Round</label>
@@ -614,6 +614,18 @@
     });
     return blocked;
   }
+  // Two people may have each other (up to MAX_MUTUAL_PAIRS pairs), but never the
+  // whole group; with only 2 people that's the only possible draw, so it's allowed.
+  var MAX_MUTUAL_PAIRS = 2;
+  function tooManyMutualPairs(ids, receivers){
+    var n = ids.length;
+    if (n <= 2) return false;
+    var gives = {};
+    for (var i = 0; i < n; i++) gives[ids[i]] = receivers[i];
+    var mutualPeople = 0;
+    for (var k = 0; k < n; k++) if (gives[receivers[k]] === ids[k]) mutualPeople++;
+    return mutualPeople === n || mutualPeople / 2 > MAX_MUTUAL_PAIRS;
+  }
   function tryDerangement(ids, blocked, attempts){
     attempts = attempts || 5000;
     var n = ids.length;
@@ -626,6 +638,7 @@
         var giver = ids[i], rcv = receivers[i];
         if (giver === rcv || blocked.has([giver,rcv].sort().join('|'))){ ok = false; break; }
       }
+      if (ok && tooManyMutualPairs(ids, receivers)) ok = false;
       if (ok) return ids.map(function(g,i){ return [g, receivers[i]]; });
     }
     return null;
@@ -703,7 +716,7 @@
     });
   }
 
-  // ---------- opt-ins (members answer on the 1st-4th in the member app) ----------
+  // ---------- opt-ins (members answer on the 1st-3rd in the member app) ----------
   function optInMapFor(month){
     var map = {}; // personId -> 'yes' | 'no'
     state.optIns.forEach(function(o){ if (o.month === month) map[o.personId] = o.response; });
